@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bulls – Farbfeld-Reflexspiel</title>
+  <style>
+    :root{
+      --bg:#ffffff;--panel:#17181d;--text:#999999;--muted:#ffffff;--acc:#6b8cff;--good:#2ecc71;--bad:#ff5c77;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,'Helvetica Neue',Arial,sans-serif;background:radial-gradient(1200px 800px at 100% -20%,#ffffff,transparent),var(--bg);color:var(--text);}
+    .wrap{max-width:980px;margin:0 auto;padding:20px 16px 36px}
+    header{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:16px}
+    h1{font-size:clamp(20px,3.2vw,28px);margin:0;letter-spacing:0.2px}
+    .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    .card{background:var(--panel);border:1px solid #262833;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.35);overflow:hidden}
+    .hud{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:12px}
+    .hud .cell{background:#11131a;border:1px solid #262833;border-radius:12px;padding:10px;text-align:center}
+    .hud .label{font-size:12px;color:var(--muted);letter-spacing:.3px}
+    .hud .value{font-weight:700;font-size:18px;margin-top:2px}
+    .board{display:grid;gap:10px;padding:16px}
+    .tile{border-radius:14px;aspect-ratio:1/1;cursor:pointer;transition:transform .06s ease, box-shadow .08s ease;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+    .tile:active{transform:scale(.98)}
+    .tile.wrong{animation:shake .22s linear}
+    @keyframes shake{25%{transform:translateX(-3px)}50%{transform:translateX(3px)}75%{transform:translateX(-2px)}100%{transform:translateX(0)}}
+    .toolbar{display:flex;gap:10px;flex-wrap:wrap;padding:12px;border-top:1px solid #262833;background:#12141a}
+    button{appearance:none;border:1px solid #2a2c35;background:#141720;color:var(--text);padding:10px 14px;border-radius:12px;font-weight:600;cursor:pointer}
+    button.primary{background:var(--acc);border-color:transparent;color:white}
+    button.ghost{background:transparent}
+    button:disabled{opacity:.6;cursor:not-allowed}
+    .mode{display:inline-flex;gap:8px;padding:6px;background:#0f1117;border:1px solid #242632;border-radius:999px}
+    .toggle{position:relative}
+    .toggle input{position:absolute;inset:0;opacity:0}
+    .toggle label{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;color:var(--muted);cursor:pointer}
+    .toggle input:checked + label{background:#1b1e27;color:#cfd2e6;border:1px solid #2a2d3a}
+    .msg{padding:14px 16px;border-top:1px solid #262833;background:#12141a;color:#cdd0df}
+    .footer{margin-top:14px;color:var(--muted);font-size:12px}
+    .pill{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:#1b1e27;border:1px solid #2a2d3a;color:#cfd2e6;font-size:12px}
+    @media (max-width:560px){ .hud{grid-template-columns:repeat(2,1fr)} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Bulls<span class="pill">Hue Rush</span></h1>
+      <div class="controls">
+        <div class="mode" role="radiogroup" aria-label="Spielmodus">
+          <div class="toggle">
+            <input id="m1" type="radio" name="mode" value="timed" checked />
+            <label for="m1">⏱️ 2‑Minuten</label>
+          </div>
+          <div class="toggle">
+            <input id="m2" type="radio" name="mode" value="sudden" />
+            <label for="m2">💀 Sudden‑Death</label>
+          </div>
+        </div>
+        <button id="startBtn" class="primary">Start</button>
+        <button id="restartBtn" class="ghost" disabled>Neu starten</button>
+      </div>
+    </header>
+
+    <section class="card" aria-live="polite">
+      <div class="hud">
+        <div class="cell"><div class="label">Modus</div><div id="hudMode" class="value">2‑Minuten</div></div>
+        <div class="cell"><div class="label">Score</div><div id="hudScore" class="value">0</div></div>
+        <div class="cell"><div class="label">Level</div><div id="hudLevel" class="value">1</div></div>
+        <div class="cell"><div class="label">Zeit</div><div id="hudTime" class="value">02:00</div></div>
+      </div>
+      <div id="board" class="board" style="grid-template-columns: repeat(2, 1fr)"></div>
+      <div id="message" class="msg">Tippe das <b>hellere</b> Kästchen. Richtig = nächstes Level. <span id="ruleExtra">Fehlklick ist egal.</span></div>
+      <div class="toolbar">
+        <button id="btnSmaller" title="Eine Stufe kleineres Raster">– Raster</button>
+        <button id="btnBigger" title="Eine Stufe größeres Raster">+ Raster</button>
+        <button id="btnContrast" title="Mehr/Weniger Unterschied">± Kontrast</button>
+        <span class="footer">Tipp: SPACE = neu starten, ENTER = weiter</span>
+      </div>
+    </section>
+
+    <p class="footer">© Bulls – Highscores lokal. Funktioniert offline im Browser.</p>
+  </div>
+
+<script>
+(function(){
+  const board = document.getElementById('board');
+  const startBtn = document.getElementById('startBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const hud = {
+    mode: document.getElementById('hudMode'),
+    score: document.getElementById('hudScore'),
+    level: document.getElementById('hudLevel'),
+    time: document.getElementById('hudTime')
+  };
+  const msg = document.getElementById('message');
+  const ruleExtra = document.getElementById('ruleExtra');
+  const m1 = document.getElementById('m1');
+  const m2 = document.getElementById('m2');
+  const btnSmaller = document.getElementById('btnSmaller');
+  const btnBigger = document.getElementById('btnBigger');
+  const btnContrast = document.getElementById('btnContrast');
+
+  const STORE = { bestTimed: 'ooo_best_timed', bestSudden: 'ooo_best_sudden' };
+
+  let state = {};
+
+  function defaultState(){
+    const mode = m2.checked ? 'sudden' : 'timed';
+    return {
+      running:false, mode,
+      level:1, score:0,
+      tiles:4,
+      contrast:18,
+      timeLeft:120,
+      timerId:null,
+      oddIndex:0,
+      hue:Math.floor(Math.random()*360),
+      sat:66,
+      baseLight:52
+    };
+  }
+
+  function fmtTime(s){
+    const m = Math.floor(s/60).toString().padStart(2,'0');
+    const r = (s%60).toString().padStart(2,'0');
+    return m + ':' + r;
+  }
+
+  function updateHud(){
+    hud.mode.textContent = state.mode === 'timed' ? '2‑Minuten' : 'Sudden‑Death';
+    hud.score.textContent = state.score;
+    hud.level.textContent = state.level;
+    hud.time.textContent = state.mode === 'timed' ? fmtTime(state.timeLeft) : '∞';
+    ruleExtra.textContent = state.mode === 'sudden' ? 'Fehlklick = Game Over.' : 'Fehlklick ist egal.';
+  }
+
+  function gridDims(n){
+    const rows = Math.floor(Math.sqrt(n));
+    const cols = Math.ceil(n/rows);
+    return {rows, cols};
+  }
+
+  function getContrast(){
+    if(state.mode === 'timed') return 18;
+    return Math.max(18 - state.level*1.2, 5);
+  }
+
+  function scaleDifficulty(){
+    const t = Math.min(4 + (state.level-1)*2, 100);
+    state.tiles = t;
+    state.contrast = getContrast();
+  }
+
+  function randomHueShift(){
+    state.hue = (state.hue + 43 + Math.floor(Math.random()*90)) % 360;
+    state.baseLight = 48 + Math.floor(Math.random()*8);
+    state.sat = 58 + Math.floor(Math.random()*18);
+  }
+
+  function renderBoard(){
+    board.innerHTML = '';
+    const dims = gridDims(state.tiles);
+    board.style.gridTemplateColumns = 'repeat(' + dims.cols + ', 1fr)';
+    state.oddIndex = Math.floor(Math.random()*state.tiles);
+
+    const h = state.hue, s = state.sat;
+    const baseL = state.baseLight;
+    const delta = state.contrast;
+    const oddLighter = Math.random() < 0.5;
+    const normalL = baseL + (oddLighter ? 0 : delta);
+    const oddL = baseL + (oddLighter ? delta : 0);
+
+    for(let i=0;i<state.tiles;i++){
+      const tile = document.createElement('button');
+      tile.className = 'tile';
+      const l = (i === state.oddIndex) ? oddL : normalL;
+      tile.style.background = 'hsl(' + h + ' ' + s + '% ' + l + '%)';
+      tile.addEventListener('click', function(){ handleClick(i, tile); });
+      board.appendChild(tile);
+    }
+  }
+
+  function handleClick(i,tile){
+    if(!state.running) return;
+    const correct = (i === state.oddIndex);
+    if(correct){
+      state.score += 10;
+      state.level += 1;
+      scaleDifficulty();
+      randomHueShift();
+      updateHud();
+      renderBoard();
+    } else {
+      tile.classList.add('wrong');
+      setTimeout(function(){ tile.classList.remove('wrong'); }, 240);
+      if(state.mode === 'timed'){
+        state.score = Math.max(0, state.score - 1);
+        updateHud();
+      }
+      if(state.mode === 'sudden'){
+        endGame('Fehlklick');
+      }
+    }
+  }
+
+  function tick(){
+    if(state.mode !== 'timed') return;
+    state.timeLeft -= 1;
+    if(state.timeLeft <= 0){
+      state.timeLeft = 0;
+      updateHud();
+      endGame('Zeit abgelaufen');
+      return;
+    }
+    updateHud();
+  }
+
+  function startGame(){
+    state = defaultState();
+    state.running = true;
+    startBtn.disabled = true;
+    restartBtn.disabled = false;
+    m1.disabled = true;
+    m2.disabled = true;
+    updateHud();
+    scaleDifficulty();
+    randomHueShift();
+    renderBoard();
+    msg.innerHTML = state.mode === 'timed'
+      ? '2 Minuten auf der Uhr. Sammle so viele Treffer wie möglich.'
+      : 'Ein Fehlklick und es ist vorbei. Saubere Treffer zählen.';
+    if(state.mode === 'timed'){
+      clearInterval(state.timerId);
+      state.timerId = setInterval(tick, 1000);
+    }
+  }
+
+  function endGame(reason){
+    state.running = false;
+    clearInterval(state.timerId);
+    startBtn.disabled = false;
+    restartBtn.disabled = false;
+    m1.disabled = false;
+    m2.disabled = false;
+
+    const key = state.mode === 'timed' ? STORE.bestTimed : STORE.bestSudden;
+    const prev = Number(localStorage.getItem(key) || 0);
+    if(state.score > prev){
+      localStorage.setItem(key, String(state.score));
+    }
+    const best = Number(localStorage.getItem(key) || state.score);
+
+    const head = reason ? '<b>' + reason + '.</b> ' : '';
+    msg.innerHTML = head + 'Score: <b>' + state.score + '</b> · Level: ' + (state.level-1) +
+      ' · Best (' + (state.mode==='timed'?'2‑Minuten':'Sudden‑Death') + '): <b>' + best + '</b>';
+  }
+
+  function restart(){
+    endGame();
+    startGame();
+  }
+
+  function applyModeChange(newMode){
+    // Moduswechsel nur nach Rundenende
+    if(state.running){
+      msg.innerHTML = 'Moduswechsel erst nach Rundenende möglich.';
+      return;
+    }
+    if(state.mode === newMode) return;
+    state.mode = newMode;
+    // Timer wird erst bei Start gesetzt; hier nur HUD updaten
+    clearInterval(state.timerId); state.timerId = null;
+    state.contrast = getContrast();
+    updateHud();
+  }
+
+  startBtn.addEventListener('click', startGame);
+  restartBtn.addEventListener('click', restart);
+  m1.addEventListener('change', function(){ applyModeChange('timed'); });
+  m2.addEventListener('change', function(){ applyModeChange('sudden'); });
+
+  btnSmaller.addEventListener('click', function(){
+    if(!state.running) return;
+    state.tiles = Math.max(4, state.tiles - 2);
+    renderBoard();
+  });
+  btnBigger.addEventListener('click', function(){
+    if(!state.running) return;
+    state.tiles = Math.min(100, state.tiles + 2);
+    renderBoard();
+  });
+  btnContrast.addEventListener('click', function(){
+    if(!state.running) return;
+    state.contrast = Math.max(3, Math.min(30, state.contrast + (state.contrast>12?-2:2)));
+    renderBoard();
+  });
+
+  window.addEventListener('keydown', function(e){
+    if(e.code === 'Space'){ e.preventDefault(); restart(); }
+    if(e.code === 'Enter' && !state.running){ startGame(); }
+  });
+
+  (function setHighscoreTitles(){
+    const t = Number(localStorage.getItem(STORE.bestTimed)||0);
+    const s = Number(localStorage.getItem(STORE.bestSudden)||0);
+    hud.score.title = 'Best (2‑Minuten): ' + t + ' · Best (Sudden‑Death): ' + s;
+  })();
+
+  renderBoard();
+})(); 
+</script>
+</body>
+</html>
